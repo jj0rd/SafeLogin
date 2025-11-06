@@ -18,6 +18,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.NoOpPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.stereotype.Component;
 import org.springframework.web.cors.CorsConfiguration;
@@ -35,12 +36,16 @@ public class SecurityConfig {
         @Autowired
         private UserDetailsService userDetailsService;
 
+
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+            CsrfTokenRequestAttributeHandler requestHandler = new CsrfTokenRequestAttributeHandler();
+            requestHandler.setCsrfRequestAttributeName(null);
             return http
                     .csrf(csrf -> csrf
                             .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
-                            .ignoringRequestMatchers("/ws/**", "/ws", "/ws/info", "/ws/websocket"))
+                            .csrfTokenRequestHandler(requestHandler)
+                            .ignoringRequestMatchers("/ws/**"))
                     .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                     .authorizeHttpRequests(request -> request
                             .requestMatchers(
@@ -53,18 +58,10 @@ public class SecurityConfig {
                                     "/swagger-ui.html",
                                     "/getVideo/**",
                                     "/2fa/verify",
-                                    "/ws/**", // WebSocket endpoint
-                                    "/ws", // Główny endpoint
-                                    "/ws/info", // SockJS info endpoint
-                                    "/ws/websocket", // WebSocket transport
-                                    "/ws/xhr_streaming", // XHR streaming transport
-                                    "/ws/xhr_send", // XHR send transport
-                                    "/ws/xhr", // XHR transport
-                                    "/ws/jsonp", // JSONP transport
-                                    "/ws/jsonp_send", // JSONP send transport
-                                    "/ws/eventsource", // EventSource transport
-                                    "/ws/htmlfile", // HtmlFile transport
-                                    "/sockjs-node/**" // SockJS może używać tego
+                                    "/ws/**",
+                                    "/topic/**",
+                                    "/app/**",
+                                    "/ws/**"
                             ).permitAll()
                             .anyRequest().authenticated()
                     )
@@ -87,9 +84,20 @@ public class SecurityConfig {
         @Bean
         public CorsConfigurationSource corsConfigurationSource() {
             CorsConfiguration configuration = new CorsConfiguration();
-            configuration.setAllowedOrigins(Arrays.asList("http://localhost:5173"));
-            configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-            configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-XSRF-TOKEN"));
+            configuration.setAllowedOrigins(Arrays.asList("http://localhost:5173","http://127.0.0.1:5173"));
+            configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS","HEAD"));
+            configuration.setAllowedHeaders(Arrays.asList("Authorization",
+                    "Content-Type",
+                    "X-XSRF-TOKEN",
+                    "X-Requested-With",
+                    "Accept",
+                    "Origin",
+                    "Access-Control-Request-Method",
+                    "Access-Control-Request-Headers"));
+            configuration.setExposedHeaders(Arrays.asList(
+                    "Access-Control-Allow-Origin",
+                    "Access-Control-Allow-Credentials"
+            ));
             configuration.setAllowCredentials(true);
 
             UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

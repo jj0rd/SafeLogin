@@ -19,7 +19,7 @@ public class ChatService {
     }
 
     public ChatMessage save(ChatMessage message) {
-        message.setTimestamp(LocalDateTime.now());
+        message.getTimestamp();
         return chatMessageRepository.save(message);
     }
 

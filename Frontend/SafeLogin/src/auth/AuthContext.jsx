@@ -17,12 +17,12 @@ export const AuthProvider = ({ children }) => {
         return res.json();
       })
       .then(data => {
-      setCsrfToken(data.csrfToken);
+        setCsrfToken(data.csrfToken);
       })
       .catch(() => setCsrfToken(null));
   }, []);
 
-  // Sprawdź czy użytkownik jest już zalogowany (jeśli token jest)
+  // ✅ POPRAWIONA WERSJA - check-auth już zwraca dane użytkownika!
   useEffect(() => {
     if (!csrfToken) return;
 
@@ -32,20 +32,21 @@ export const AuthProvider = ({ children }) => {
     })
       .then(res => {
         if (res.ok) {
-          setIsAuthenticated(true);
-          return fetch('http://localhost:8080/current-user', {
-            credentials: 'include',
-            headers: { 'X-XSRF-TOKEN': csrfToken },
-          });
+          return res.json();
         } else {
           setIsAuthenticated(false);
           setUser(null);
           throw new Error('Not authenticated');
         }
       })
-      .then(res => res.json())
-      .then(data => setUser(data))
-      .catch(() => {
+      .then(data => {
+        // ✅ check-auth już zwraca dane użytkownika (id, nick, email, name, surname)
+        setIsAuthenticated(true);
+        setUser(data); // To już są pełne dane użytkownika!
+        console.log('✅ Użytkownik zalogowany:', data);
+      })
+      .catch((error) => {
+        console.log('❌ Użytkownik niezalogowany:', error.message);
         setIsAuthenticated(false);
         setUser(null);
       });
@@ -53,7 +54,7 @@ export const AuthProvider = ({ children }) => {
 
   // Funkcja login, zwraca odpowiedź backendu (np. require2FA)
   const login = async (email, password) => {
-    console.log(csrfToken);
+    console.log('CSRF Token:', csrfToken);
     if (!csrfToken) throw new Error('CSRF token not loaded');
 
     const response = await fetch('http://localhost:8080/login', {
@@ -73,10 +74,19 @@ export const AuthProvider = ({ children }) => {
 
     const data = await response.json();
 
-    // Jeśli nie wymaga 2FA, zaloguj od razu
+    // ✅ Jeśli nie wymaga 2FA, pobierz dane użytkownika z check-auth
     if (!data.require2FA) {
-      setIsAuthenticated(true);
-      setUser(data.user || null);
+      const userResponse = await fetch('http://localhost:8080/check-auth', {
+        credentials: 'include',
+        headers: { 'X-XSRF-TOKEN': csrfToken },
+      });
+      
+      if (userResponse.ok) {
+        const userData = await userResponse.json();
+        setIsAuthenticated(true);
+        setUser(userData);
+        console.log('✅ Zalogowano użytkownika:', userData);
+      }
     }
 
     return data; // zwróć dane (np. require2FA)
@@ -95,6 +105,7 @@ export const AuthProvider = ({ children }) => {
     }).then(() => {
       setIsAuthenticated(false);
       setUser(null);
+      console.log('✅ Wylogowano użytkownika');
     });
   };
 

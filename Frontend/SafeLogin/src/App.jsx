@@ -14,6 +14,7 @@ import PrivateRoute from './auth/PrivateRoute';
 import MenuItems from './components/MenuItems';
 import VideoPlayer from './pages/VideoPlayer';
 import AddVideo from './pages/AddVideo';
+import TestWsConnection from './TestWsConnection';
 const { Header, Content, Footer } = Layout;
 
 const AppContent = () => {
@@ -59,6 +60,7 @@ const AppContent = () => {
                         <Route path="/search" element={<PrivateRoute><Search /></PrivateRoute>} />
                         <Route path="/video/:id" element={<PrivateRoute><VideoPlayer /></PrivateRoute>} />
                         <Route path="/addvideo" element={<AddVideo />} />
+                        <Route path='/testWsConnection' element={<TestWsConnection/>} />
                       </Routes>
           </Content>
         </Layout>

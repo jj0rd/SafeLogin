@@ -2,7 +2,6 @@ package com.webproject.safelogin.model;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.persistence.*;
-
 import java.time.LocalDateTime;
 
 @Entity
@@ -26,100 +25,58 @@ public class ChatMessage {
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "receiver_id")
-    private User receiver; // null dla wiadomości publicznych
+    private User receiver;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private MessageType type = MessageType.PUBLIC;
 
-    // Konstruktory
+    // 🔹 JSON-only field (not stored in DB)
+    @Transient
+    private String receiverEmail;
+
     public ChatMessage() {
         this.timestamp = LocalDateTime.now();
     }
 
-    public ChatMessage(String content, User sender) {
-        this();
-        this.content = content;
-        this.sender = sender;
-    }
+    public Long getId() { return id; }
 
-    public ChatMessage(String content, User sender, User receiver) {
-        this();
-        this.content = content;
-        this.sender = sender;
-        this.receiver = receiver;
-        this.type = MessageType.PRIVATE;
-    }
+    public String getContent() { return content; }
 
-    // Gettery i settery
-    public Long getId() {
-        return id;
-    }
+    public void setContent(String content) { this.content = content; }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
+    public LocalDateTime getTimestamp() { return timestamp; }
 
-    public String getContent() {
-        return content;
-    }
+    public User getSender() { return sender; }
 
-    public void setContent(String content) {
-        this.content = content;
-    }
+    public void setSender(User sender) { this.sender = sender; }
 
-    public LocalDateTime getTimestamp() {
-        return timestamp;
-    }
-
-    public void setTimestamp(LocalDateTime timestamp) {
-        this.timestamp = timestamp;
-    }
-
-    public User getSender() {
-        return sender;
-    }
-
-    public void setSender(User sender) {
-        this.sender = sender;
-    }
-
-    public User getReceiver() {
-        return receiver;
-    }
+    public User getReceiver() { return receiver; }
 
     public void setReceiver(User receiver) {
         this.receiver = receiver;
-        if (receiver != null) {
-            this.type = MessageType.PRIVATE;
-        }
+        if (receiver != null) this.type = MessageType.PRIVATE;
     }
 
-    public MessageType getType() {
-        return type;
-    }
+    public String getReceiverEmail() { return receiverEmail; }
 
-    public void setType(MessageType type) {
-        this.type = type;
-    }
+    public void setReceiverEmail(String receiverEmail) { this.receiverEmail = receiverEmail; }
 
-    // Metody pomocnicze
-    public boolean isPrivate() {
-        return receiver != null && type == MessageType.PRIVATE;
-    }
+    public MessageType getType() { return type; }
 
-    public boolean isPublic() {
-        return receiver == null && type == MessageType.PUBLIC;
-    }
+    public void setType(MessageType type) { this.type = type; }
+
+    public boolean isPrivate() { return receiver != null; }
+
+    public boolean isPublic() { return receiver == null; }
 
     @Override
     public String toString() {
         return "ChatMessage{" +
                 "id=" + id +
                 ", content='" + content + '\'' +
-                ", timestamp=" + timestamp +
-                ", sender=" + (sender != null ? sender.getNick() : "null") +
-                ", receiver=" + (receiver != null ? receiver.getNick() : "null") +
+                ", sender=" + (sender != null ? sender.getEmail() : "null") +
+                ", receiver=" + (receiver != null ? receiver.getEmail() : "null") +
                 ", type=" + type +
                 '}';
     }

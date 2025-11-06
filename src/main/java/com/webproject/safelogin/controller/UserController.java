@@ -209,6 +209,7 @@ public class UserController {
                     Map<String, Object> userInfo = new HashMap<>();
                     userInfo.put("id", user.getId());
                     userInfo.put("nick", user.getNick());
+                    userInfo.put("userNick", user.getNick());
                     userInfo.put("email", user.getEmail());
                     userInfo.put("name", user.getName());
                     userInfo.put("surname", user.getSurname());

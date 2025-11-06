@@ -52,7 +52,12 @@ const VideoPlayer = () => {
   const [stompClient, setStompClient] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState('Rozłączono');
-
+function getCookie(name) {
+  const value = `; ${document.cookie}`;
+  const parts = value.split(`; ${name}=`);
+  if (parts.length === 2) return parts.pop().split(";").shift();
+  return null;
+}
   useEffect(() => {
     const fetchData = async () => {
       setPageLoading(true);
@@ -66,8 +71,10 @@ const VideoPlayer = () => {
         const commentRes = await axios.get(`http://localhost:8080/getVideoComments/${id}`, { withCredentials: true });
         setComments(commentRes.data);
 
+        // ✅ Pobierz dane użytkownika z check-auth
         const userRes = await axios.get('http://localhost:8080/check-auth', { withCredentials: true });
         setCurrentUser(userRes.data);
+        console.log('✅ Current user:', userRes.data); // Debug
       } catch (error) {
         console.error('Błąd pobierania danych:', error);
         message.error('Błąd podczas ładowania danych');
@@ -78,266 +85,179 @@ const VideoPlayer = () => {
     fetchData();
   }, [id]);
 
-     
+  // ====== CHAT LOGIC (POPRAWIONE) ======
 
-    const sendChatMessage = () => {
-          if (!currentUser) {
-            message.warning('Musisz być zalogowany, aby wysyłać wiadomości.');
-            return;
-          }
-          
-          if (!stompClient || !isConnected) {
-            message.warning('Brak połączenia z czatem. Spróbuj ponownie za chwilę.');
-            return;
-          }
-          
-          if (!chatInput.trim()) {
-            message.warning('Wiadomość nie może być pusta.');
-            return;
-          }
+  const sendChatMessage = () => {
+    if (!currentUser) {
+      message.warning('Musisz być zalogowany, aby wysyłać wiadomości.');
+      return;
+    }
 
-          const messageObj = {
-            content: chatInput.trim(),
-            sender: { 
-              id: currentUser.id,
-              nick: currentUser.userNick || currentUser.nick || currentUser.username // sprawdź różne możliwe nazwy
-            },
-            receiver: null,
-            type: 'PUBLIC'
-          };
-          
-          console.log('Wysyłanie wiadomości:', messageObj);
-          console.log('Stan połączenia:', isConnected);
-          console.log('STOMP Client:', stompClient);
-          
-          try {
-            stompClient.publish({ 
-              destination: '/app/chat', 
-              body: JSON.stringify(messageObj) 
-            });
-            setChatInput('');
-          } catch (error) {
-            console.error('Błąd wysyłania wiadomości:', error);
-            message.error('Nie udało się wysłać wiadomości');
-          }
-        };
+    if (!stompClient || !isConnected) {
+      message.warning('Brak połączenia z czatem. Spróbuj ponownie za chwilę.');
+      return;
+    }
 
-    // Funkcja do wysyłania prywatnych wiadomości
-    const sendPrivateMessage = (receiverNick, content) => {
-      if (stompClient && content.trim() && currentUser) {
-        const messageObj = {
-          content: content.trim(),
-          sender: { 
-            id: currentUser.id,
-            nick: currentUser.nick 
-          },
-          receiver: { 
-            nick: receiverNick 
-          },
-          type: 'PRIVATE'
-        };
-        
-        console.log('Wysyłanie prywatnej wiadomości:', messageObj);
-        stompClient.publish({ 
-          destination: '/app/private', 
-          body: JSON.stringify(messageObj) 
-        });
-      }
+    if (!chatInput.trim()) {
+      message.warning('Wiadomość nie może być pusta.');
+      return;
+    }
+
+    // Pobierz token CSRF bezpośrednio tutaj
+    const csrfToken = Cookies.get("XSRF-TOKEN");
+
+    const payload = {
+      content: chatInput.trim()
     };
+
+    console.log('Wysyłanie wiadomości (public):', payload);
+
+    try {
+      // stompClient może być obiektem Client z @stomp/stompjs
+      stompClient.publish({
+        destination: '/app/chat',
+        body: JSON.stringify(payload),
+        headers: csrfToken ? { 'X-XSRF-TOKEN': csrfToken } : {}
+      });
+      setChatInput('');
+    } catch (error) {
+      console.error('Błąd wysyłania wiadomości:', error);
+      message.error('Nie udało się wysłać wiadomości');
+    }
+  };
+
+  // Funkcja do wysyłania prywatnych wiadomości (wysyła receiverNick)
+  const sendPrivateMessage = (receiverNick, content) => {
+    if (!currentUser) {
+      message.warning('Musisz być zalogowany, aby wysyłać prywatne wiadomości.');
+      return;
+    }
+    if (!stompClient || !isConnected) {
+      message.warning('Brak połączenia z czatem.');
+      return;
+    }
+    if (!content.trim()) {
+      message.warning('Wiadomość nie może być pusta.');
+      return;
+    }
+
+    const csrfToken = Cookies.get("XSRF-TOKEN");
+
+    const payload = {
+      content: content.trim(),
+      receiverNick: receiverNick
+    };
+
+    console.log('Wysyłanie wiadomości (private):', payload);
+
+    try {
+      stompClient.publish({
+        destination: '/app/private',
+        body: JSON.stringify(payload),
+        headers: csrfToken ? { 'X-XSRF-TOKEN': csrfToken } : {}
+      });
+    } catch (err) {
+      console.error('Błąd wysyłania prywatnej wiadomości:', err);
+      message.error('Nie udało się wysłać prywatnej wiadomości');
+    }
+  };
+
   const handleChatKeyPress = (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    sendChatMessage();
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendChatMessage();
     }
   };
-      useEffect(() => {
-  if (!currentUser) {
-    console.log('❌ Brak currentUser - nie inicjalizuję WebSocket');
-    setConnectionStatus('Nie zalogowano');
+
+useEffect(() => {
+  if (!currentUser?.userNick) {
+    console.warn("⛔ Brak zalogowanego użytkownika - WebSocket nie uruchomiony");
     return;
   }
 
-  console.log('🔍 Dane użytkownika:', currentUser);
-  console.log('🚀 Rozpoczynam inicjalizację WebSocket...');
-  setConnectionStatus('Łączenie...');
-  
-  const userNick = currentUser.userNick || currentUser.nick || currentUser.username;
-  if (!userNick) {
-    console.error('❌ Brak nick użytkownika:', currentUser);
-    message.error('Błąd: brak nazwy użytkownika');
-    return;
-  }
+  // 🔑 Pobierz token CSRF z backendu lub z cookies
+  const initWebSocket = async () => {
+    try {
+      const csrfRes = await axios.get("http://localhost:8080/csrf-token", {
+        withCredentials: true,
+      });
 
-  console.log('👤 Używam nicka:', userNick);
+      const csrfToken = csrfRes.data.csrfToken || Cookies.get("XSRF-TOKEN");
+      console.log("🔑 Token CSRF (WebSocket):", csrfToken);
 
-  let publicSub, privateSub;
-  let isCleanedUp = false;
+      // 🔌 Tworzymy połączenie SockJS z przesyłaniem cookies
+      const socket = new SockJS("http://localhost:8080/ws", null, {
+        transports: ["websocket", "xhr-streaming", "xhr-polling"],
+        withCredentials: true, // 🧠 TO JEST KLUCZOWE
+      });
 
-  const client = new Client({
-    webSocketFactory: () => {
-      console.log('🔌 Tworzę połączenie SockJS do: http://localhost:8080/ws');
-      const sock = new SockJS('http://localhost:8080/ws');
-      
-      // Dodaj event listenery dla SockJS
-      sock.onopen = () => {
-        console.log('🟢 SockJS: onopen - połączenie otwarte');
-      };
-      
-      sock.onclose = (e) => {
-        console.log('🔴 SockJS: onclose - połączenie zamknięte', e);
-      };
-      
-      sock.onerror = (e) => {
-        console.error('🔴 SockJS: onerror - błąd połączenia', e);
-      };
-      
-      return sock;
-    },
-    reconnectDelay: 5000,
-    heartbeatIncoming: 4000,
-    heartbeatOutgoing: 4000,
+      const client = new Client({
+        webSocketFactory: () => socket,
+        debug: (str) => console.log("📡 STOMP:", str),
+        reconnectDelay: 5000,
+        connectHeaders: {
+          "X-XSRF-TOKEN": csrfToken, // 🔒 wysyłamy token z sesji
+        },
+      });
 
-    onConnect: (frame) => {
-      if (isCleanedUp) {
-        console.log('⚠️ Połączenie nawiązane, ale komponent już został oczyszczony');
-        return;
-      }
-      
-      console.log('✅ STOMP: Połączono z WebSocket!', frame);
-      console.log('🔍 Frame headers:', frame.headers);
-      setIsConnected(true);
-      setConnectionStatus('Połączono');
+      client.onConnect = () => {
+        console.log("✅ Połączono z WebSocket!");
+        setIsConnected(true);
+        setConnectionStatus("Połączono");
 
-      try {
-        // Subskrypcja na publiczne wiadomości
-        console.log('📡 Tworzę subskrypcję publiczną: /topic/messages');
-        publicSub = client.subscribe('/topic/messages', message => {
-          if (isCleanedUp) return;
-          console.log('📨 Otrzymano publiczną wiadomość:', message.body);
-          try {
-            const body = JSON.parse(message.body);
-            setChatMessages(prev => [...prev, body]);
-          } catch (error) {
-            console.error('❌ Błąd parsowania wiadomości:', error);
-          }
+        // subskrypcje
+        client.subscribe("/topic/messages", (msg) => {
+          console.log("🌍 Publiczna wiadomość:", msg.body);
+          setChatMessages((prev) => [...prev, JSON.parse(msg.body)]);
         });
 
-        // Subskrypcja na prywatne wiadomości
-        const privateDestination = `/user/${userNick}/queue/private`;
-        console.log('🔒 Tworzę subskrypcję prywatną:', privateDestination);
-        privateSub = client.subscribe(privateDestination, message => {
-          if (isCleanedUp) return;
-          console.log('🔒 Otrzymano prywatną wiadomość:', message.body);
-          try {
-            const body = JSON.parse(message.body);
-            setChatMessages(prev => [...prev, { 
-              ...body, 
-              content: `🔒 ${body.content}`,
-              isPrivate: true 
-            }]);
-          } catch (error) {
-            console.error('❌ Błąd parsowania prywatnej wiadomości:', error);
-          }
+        client.subscribe("/user/queue/private", (msg) => {
+          console.log("🔒 Prywatna wiadomość:", msg.body);
+          setChatMessages((prev) => [...prev, JSON.parse(msg.body)]);
         });
 
-        console.log('✅ Wszystkie subskrypcje utworzone pomyślnie');
-        loadRecentMessages();
-      } catch (error) {
-        console.error('❌ Błąd tworzenia subskrypcji:', error);
-      }
-    },
+        // powiadom backend o użytkowniku
+        client.publish({
+          destination: "/app/chat.addUser",
+          body: JSON.stringify({ sender: currentUser.userNick }),
+          headers: { "X-XSRF-TOKEN": csrfToken },
+        });
+      };
 
-    onDisconnect: (frame) => {
-      console.log('❌ STOMP: Rozłączono z WebSocket', frame);
-      if (!isCleanedUp) {
+      client.onStompError = (frame) => {
+        console.error("❌ STOMP error:", frame);
+        setConnectionStatus("Błąd połączenia");
         setIsConnected(false);
-        setConnectionStatus('Rozłączono');
-      }
-    },
+      };
 
-    onStompError: (error) => {
-      console.error('❌ STOMP: Błąd protokołu STOMP:', error);
-      console.error('🔍 Error details:', {
-        command: error.command,
-        headers: error.headers,
-        body: error.body
-      });
-      if (!isCleanedUp) {
+      client.onWebSocketClose = () => {
+        console.warn("⚠️ WebSocket zamknięty – ponawianie próby...");
+        setConnectionStatus("Rozłączono");
         setIsConnected(false);
-        setConnectionStatus('Błąd STOMP');
-        message.error(`Błąd STOMP: ${error.headers?.message || error.command}`);
-      }
-    },
+      };
 
-    onWebSocketError: (error) => {
-      console.error('❌ WebSocket: Błąd połączenia WebSocket:', error);
-      if (!isCleanedUp) {
-        setIsConnected(false);
-        setConnectionStatus('Błąd WebSocket');
-      }
-    },
-
-    onWebSocketClose: (event) => {
-      console.log('🔴 WebSocket: Połączenie zamknięte', {
-        code: event.code,
-        reason: event.reason,
-        wasClean: event.wasClean
-      });
-    },
-
-    debug: (str) => {
-      console.log('🔧 STOMP Debug:', str);
+      client.activate();
+      setStompClient(client);
+    } catch (err) {
+      console.error("❌ Błąd inicjalizacji WebSocket:", err);
+      setConnectionStatus("Błąd połączenia");
     }
-  });
+  };
 
-  try {
-    console.log('⚡ Aktywuję klienta STOMP...');
-    client.activate();
-    setStompClient(client);
-    console.log('✅ Klient STOMP aktywowany');
-  } catch (error) {
-    console.error('❌ Błąd aktywacji klienta STOMP:', error);
-    setConnectionStatus('Błąd aktywacji');
-  }
+  initWebSocket();
 
-  // Cleanup function
   return () => {
-    console.log('🧹 Rozpoczynam cleanup WebSocket...');
-    isCleanedUp = true;
-    
-    if (publicSub) {
-      try {
-        console.log('🗑️ Anulowanie subskrypcji publicznej...');
-        publicSub.unsubscribe();
-      } catch (error) {
-        console.warn('⚠️ Błąd anulowania publicznej subskrypcji:', error);
-      }
-    }
-    
-    if (privateSub) {
-      try {
-        console.log('🗑️ Anulowanie subskrypcji prywatnej...');
-        privateSub.unsubscribe();
-      } catch (error) {
-        console.warn('⚠️ Błąd anulowania prywatnej subskrypcji:', error);
-      }
-    }
-    
-    if (client && client.active) {
-      try {
-        console.log('🔌 Dezaktywacja klienta STOMP...');
-        client.deactivate();
-      } catch (error) {
-        console.warn('⚠️ Błąd dezaktywacji klienta:', error);
-      }
-    }
-    
+    console.log("🔌 Rozłączanie WebSocket...");
+    if (stompClient) stompClient.deactivate();
     setIsConnected(false);
-    setConnectionStatus('Rozłączono');
-    setStompClient(null);
-    console.log('✅ Cleanup WebSocket zakończony');
+    setConnectionStatus("Rozłączono");
   };
-}, [currentUser?.id]); // ✅ Używaj tylko stabilnego ID zamiast całego obiektu
+}, [currentUser]);
+
+
+  // ===========================================
+  // Reszta Twojego oryginalnego kodu (bez zmian)
+  // ===========================================
 
   useEffect(() => {
     const checkSubscription = async () => {
@@ -389,48 +309,48 @@ const VideoPlayer = () => {
   };
 
   const handleSubscribe = async () => {
-  try {
-    const csrfRes = await axios.get('http://localhost:8080/csrf-token', { withCredentials: true });
-    await axios.post(
-      `http://localhost:8080/subscriber/${currentUser.id}/subscribeTarget/${video.ownerId}`,
-      {},
-      {
-        withCredentials: true,
-        headers: {
-          'X-XSRF-TOKEN': csrfRes.data.csrfToken
+    try {
+      const csrfRes = await axios.get('http://localhost:8080/csrf-token', { withCredentials: true });
+      await axios.post(
+        `http://localhost:8080/subscriber/${currentUser.id}/subscribeTarget/${video.ownerId}`,
+        {},
+        {
+          withCredentials: true,
+          headers: {
+            'X-XSRF-TOKEN': csrfRes.data.csrfToken
+          }
         }
-      }
-    );
-    setIsSubscribed(true);
-    message.success('Zasubskrybowano użytkownika!');
-  } catch (err) {
-    console.error(err);
-    message.error('Nie udało się zasubskrybować.');
-  }
-};
+      );
+      setIsSubscribed(true);
+      message.success('Zasubskrybowano użytkownika!');
+    } catch (err) {
+      console.error(err);
+      message.error('Nie udało się zasubskrybować.');
+    }
+  };
 
-const handleUnsubscribe = async () => {
-  try {
-    const csrfRes = await axios.get('http://localhost:8080/csrf-token', { withCredentials: true });
-    await axios.post(
-      `http://localhost:8080/subscriber/${currentUser.id}/unsubscribe/${video.ownerId}`,
-      {},
-      {
-        withCredentials: true,
-        headers: {
-          'X-XSRF-TOKEN': csrfRes.data.csrfToken
+  const handleUnsubscribe = async () => {
+    try {
+      const csrfRes = await axios.get('http://localhost:8080/csrf-token', { withCredentials: true });
+      await axios.post(
+        `http://localhost:8080/subscriber/${currentUser.id}/unsubscribe/${video.ownerId}`,
+        {},
+        {
+          withCredentials: true,
+          headers: {
+            'X-XSRF-TOKEN': csrfRes.data.csrfToken
+          }
         }
-      }
-    );
-    setIsSubscribed(false);
-    message.success('Anulowano subskrypcję.');
-  } catch (err) {
-    console.error(err);
-    message.error('Nie udało się anulować subskrypcji.');
-  }
-};
+      );
+      setIsSubscribed(false);
+      message.success('Anulowano subskrypcję.');
+    } catch (err) {
+      console.error(err);
+      message.error('Nie udało się anulować subskrypcji.');
+    }
+  };
 
-  const isYouTubeLink = video?.url.includes('youtube.com');
+  const isYouTubeLink = video?.url?.includes('youtube.com');
   const getYouTubeEmbedUrl = url => {
     try {
       const videoId = new URLSearchParams(new URL(url).search).get('v');
@@ -613,14 +533,14 @@ const handleUnsubscribe = async () => {
 
         <Col xs={24} lg={8}>
           <Space direction="vertical" style={{ width: '100%' }} size="large">
-         <Card
+            <Card
               title={(
                 <Space>
                   <MessageOutlined />
                   <Text>Czat na żywo</Text>
-                  <Badge 
-                    status={isConnected ? "processing" : "error"} 
-                    text={connectionStatus} 
+                  <Badge
+                    status={isConnected ? "processing" : "error"}
+                    text={connectionStatus}
                   />
                   {currentUser && (
                     <Tag color="blue" size="small">
@@ -632,15 +552,15 @@ const handleUnsubscribe = async () => {
               className="chat-section-card"
               bordered={false}
               extra={
-                <Button 
-                  size="small" 
+                <Button
+                  size="small"
                   onClick={() => {
                     console.log('🔄 Wymuszenie ponownego połączenia...');
                     if (stompClient) {
-                      stompClient.deactivate();
+                      try { stompClient.deactivate(); } catch (e) {}
                     }
                     // Wymusi ponowne połączenie przez zmianę currentUser
-                    setCurrentUser({...currentUser});
+                    setCurrentUser({ ...currentUser });
                   }}
                   disabled={isConnected}
                 >
@@ -650,9 +570,9 @@ const handleUnsubscribe = async () => {
             >
               {/* Wskaźnik stanu połączenia */}
               {!isConnected && (
-                <div style={{ 
-                  padding: 8, 
-                  backgroundColor: '#fff7e6', 
+                <div style={{
+                  padding: 8,
+                  backgroundColor: '#fff7e6',
                   border: '1px solid #ffd591',
                   borderRadius: 4,
                   marginBottom: 12,
@@ -686,10 +606,10 @@ const handleUnsubscribe = async () => {
                       <div
                         key={i}
                         style={{
-                          backgroundColor: msg.sender?.nick === (currentUser?.userNick || currentUser?.nick || currentUser?.username)
-                            ? '#e6f7ff' 
-                            : msg.isPrivate 
-                              ? '#fff7e6' 
+                          backgroundColor: msg.sender?.nick === (currentUser?.userNick)
+                            ? '#e6f7ff'
+                            : msg.isPrivate
+                              ? '#fff7e6'
                               : '#fff',
                           border: `1px solid ${msg.isPrivate ? '#ffd591' : '#f0f0f0'}`,
                           borderRadius: 8,
@@ -699,15 +619,15 @@ const handleUnsubscribe = async () => {
                         <Space direction="vertical" size={2} style={{ width: '100%' }}>
                           <Space>
                             <Avatar size="small" icon={<UserOutlined />} />
-                            <Text strong style={{ 
-                              color: msg.sender?.nick === (currentUser?.userNick || currentUser?.nick || currentUser?.username) ? '#1890ff' : '#000' 
+                            <Text strong style={{
+                              color: msg.sender?.nick === (currentUser?.userNick) ? '#1890ff' : '#000'
                             }}>
                               {msg.sender?.nick || 'Nieznany'}
                             </Text>
                             {msg.isPrivate && <Tag color="orange" size="small">Prywatne</Tag>}
                             <Text type="secondary" style={{ fontSize: 10 }}>
-                              {msg.timestamp 
-                                ? new Date(msg.timestamp).toLocaleTimeString('pl-PL') 
+                              {msg.timestamp
+                                ? new Date(msg.timestamp).toLocaleTimeString('pl-PL')
                                 : new Date().toLocaleTimeString('pl-PL')
                               }
                             </Text>
@@ -729,9 +649,9 @@ const handleUnsubscribe = async () => {
                     sendChatMessage();
                   }
                 }}
-                placeholder={currentUser 
+                placeholder={currentUser
                   ? isConnected
-                    ? "Wpisz wiadomość i naciśnij Enter, aby wysłać (Shift+Enter dla nowej linii)" 
+                    ? "Wpisz wiadomość i naciśnij Enter, aby wysłać (Shift+Enter dla nowej linii)"
                     : "Łączenie z czatem..."
                   : "Zaloguj się, aby pisać na czacie"
                 }
@@ -762,7 +682,6 @@ const handleUnsubscribe = async () => {
                 </Space>
               </div>
             </Card>
-
 
             <Card
               title={(
